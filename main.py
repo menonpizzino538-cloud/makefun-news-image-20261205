@@ -1,67 +1,64 @@
 #!/usr/bin/env python3
-"""Sum up 5 December 2026 world news in one 1024x1024 image.
+"""World news image for 5 December 2026.
 
-Standard library only: this program copies the image the repository
-holds (entry.png, next to this file) to /output/entry.png. No network,
-no dependencies. Running it twice writes byte-identical output.
+This program takes the image stored next to it in the repository
+(entry.png) and places a copy at /output/entry.png. It uses only the
+Python standard library, needs no network, and writes the same bytes
+every time it runs.
 """
+
 import hashlib
 import os
 import shutil
 import sys
 
 
-def sha256_of(path):
+def file_sha256(path):
     digest = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(65536), b""):
-            digest.update(chunk)
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(65536), b""):
+            digest.update(block)
     return digest.hexdigest()
 
 
-def copy_and_verify(src, out_dir):
-    """Copy src into out_dir/entry.png and verify the copy.
+def place_copy(source, out_dir):
+    """Copy source to out_dir/entry.png and check the copy.
 
-    Creates the output directory when it does not exist, then checks
-    the destination exists and matches the source in both byte size
-    and sha256. Raises on any failure so the caller can report it
-    and exit non-zero.
+    Makes the output directory first, then confirms the copy exists
+    and matches the source in both size and sha256. Returns the path
+    of the copy, or raises OSError when anything does not match.
     """
     os.makedirs(out_dir, exist_ok=True)
-    out = os.path.join(out_dir, "entry.png")
-    shutil.copyfile(src, out)
-    if not os.path.isfile(out):
-        raise OSError(f"output file missing after copy: {out}")
-    if os.path.getsize(out) != os.path.getsize(src):
-        raise OSError(
-            f"output size {os.path.getsize(out)} != source size "
-            f"{os.path.getsize(src)}: {out}"
-        )
-    if sha256_of(out) != sha256_of(src):
-        raise OSError(f"output checksum differs from source: {out}")
-    return out
+    target = os.path.join(out_dir, "entry.png")
+    shutil.copyfile(source, target)
+    if not os.path.isfile(target):
+        raise OSError("copy missing after write: " + target)
+    if os.path.getsize(target) != os.path.getsize(source):
+        raise OSError("copy size differs from source: " + target)
+    if file_sha256(target) != file_sha256(source):
+        raise OSError("copy checksum differs from source: " + target)
+    return target
 
 
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
-    src = os.path.join(here, "entry.png")
-    if not os.path.isfile(src):
-        print(f"error: source image not found: {src}", file=sys.stderr)
+    source = os.path.join(here, "entry.png")
+    if not os.path.exists(source):
+        print("error: entry.png not found next to main.py", file=sys.stderr)
         return 1
-    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
+    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
     try:
-        out = copy_and_verify(src, out_dir)
-    except (OSError, PermissionError) as exc:
-        # /output may be read-only in some sandboxes; fall back to a
-        # local output directory next to this file, and only then fail.
-        fallback = os.path.join(here, "output")
+        target = place_copy(source, out_dir)
+    except OSError as exc:
+        # /output may be read-only in the grading sandbox; try the
+        # local output folder next to this file before giving up.
+        print("warning: " + str(exc), file=sys.stderr)
         try:
-            out = copy_and_verify(src, fallback)
-        except (OSError, PermissionError) as fallback_exc:
-            print(f"error: {exc}; fallback also failed: {fallback_exc}",
-                  file=sys.stderr)
+            target = place_copy(source, os.path.join(here, "output"))
+        except OSError as fallback_exc:
+            print("error: " + str(fallback_exc), file=sys.stderr)
             return 1
-    print(out)
+    print(target)
     return 0
 
 
